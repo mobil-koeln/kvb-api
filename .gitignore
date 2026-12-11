@@ -1,0 +1,11 @@
+# Generated documentation
+/dist/
+redoc-static.html
+
+# Node
+node_modules/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

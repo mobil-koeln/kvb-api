@@ -1,0 +1,8 @@
+extends:
+  - recommended
+
+rules:
+  # Error responses have not been observed yet, so none are documented.
+  operation-4xx-response: off
+  # No license has been chosen for this repository yet.
+  info-license: off

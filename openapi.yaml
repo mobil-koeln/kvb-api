@@ -1,0 +1,570 @@
+openapi: 3.0.3
+info:
+  title: KVB mobilesticket API (unofficial)
+  version: 0.2.0
+  description: |
+    Community-maintained description of the API behind kvb.mobilesticket.de,
+    the backend of the KVB app and ticket portal.
+    Not published or supported by Kölner Verkehrs-Betriebe AG.
+
+    The description is derived from client code and from recorded traffic of
+    the KVB app, not from an official specification. Schemas list the fields
+    that were observed. Objects allow additional properties because responses
+    may carry more.
+
+    See the README and the `docs/` folder of the repository for type
+    descriptions and open questions.
+  contact:
+    name: kvb-api on GitHub
+    url: https://github.com/mobil-koeln/kvb-api
+servers:
+  - url: https://kvb.mobilesticket.de/openapi
+security: []
+tags:
+  - name: locations
+    description: Stops, addresses, sharing vehicles and points of interest.
+  - name: journeys
+    description: Connection search and paging through earlier, later and last results.
+  - name: departures
+    description: Departure boards of single stops.
+  - name: assets
+    description: Versioned static resources of the app, such as product catalogue and network plan.
+  - name: notifications
+    description: In-app messages.
+paths:
+  /v2/journey/{areaId}/locations:
+    get:
+      tags: [locations]
+      operationId: searchLocations
+      summary: Search locations by name or by position
+      description: |
+        Two modes share this path:
+
+        - **Name search:** `q` with `type`.
+        - **Position search:** `lat` and `lon` with either `radius` or the pair
+          `dlat` and `dlon`.
+
+        Results of a position search carry `distance`.
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - name: q
+          in: query
+          description: Search text for name search.
+          schema: { type: string }
+          example: Neumarkt
+        - name: type
+          in: query
+          description: |
+            Location type filter. Observed: `s` or `S` for stops, `a` for addresses.
+            Omitted by the app for some areas.
+          schema: { type: string, example: s }
+        - name: limit
+          in: query
+          description: Maximum number of results.
+          schema: { type: integer, minimum: 1, example: 100 }
+        - name: lat
+          in: query
+          description: Latitude of the search centre, WGS84.
+          schema: { type: number, format: double, example: 50.937501 }
+        - name: lon
+          in: query
+          description: Longitude of the search centre, WGS84.
+          schema: { type: number, format: double, example: 6.997922 }
+        - name: radius
+          in: query
+          description: Search radius around `lat`/`lon`, apparently in metres.
+          schema: { type: integer, example: 2000 }
+        - name: dlat
+          in: query
+          description: Latitude extent of a bounding box around `lat`/`lon`, in degrees. Used with `dlon`.
+          schema: { type: number, format: double, example: 0.0299 }
+        - name: dlon
+          in: query
+          description: Longitude extent of a bounding box around `lat`/`lon`, in degrees. Used with `dlat`.
+          schema: { type: number, format: double, example: 0.0304 }
+        - name: areaIds
+          in: query
+          description: Comma-separated areas to include. Sent only with the aggregating area `717`.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string }
+          example: ["703", "708", "725", "753"]
+      responses:
+        "200":
+          description: Matching locations. Empty array when nothing matches.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Location" }
+  /v2/journey/{areaId}/locations/nearposition:
+    get:
+      tags: [locations]
+      operationId: getLocationsNearPosition
+      summary: Resolve a position to nearby locations
+      description: Used by the app to turn the device position into an address.
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, format: double, example: 50.937501 }
+        - name: lon
+          in: query
+          required: true
+          schema: { type: number, format: double, example: 6.997922 }
+        - name: type
+          in: query
+          description: Location type filter. Observed `a` for addresses.
+          schema: { type: string, example: a }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, example: 1 }
+      responses:
+        "200":
+          description: Locations ordered by distance
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Location" }
+  /v2/journey/{areaId}/location/{locationId}/board:
+    get:
+      tags: [departures]
+      operationId: getLocationBoard
+      summary: Departure board of a stop
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - $ref: "#/components/parameters/LocationId"
+        - name: type
+          in: query
+          required: true
+          description: Board type. Only `d` (departures) is known.
+          schema: { type: string, example: d }
+        - name: time
+          in: query
+          required: true
+          description: Start of the board with UTC offset. Encode `+` as `%2B`.
+          schema: { type: string, format: date-time }
+          example: "2026-12-11T19:02:13+01:00"
+        - name: limit
+          in: query
+          description: Sent by the app, but a request with `limit=20` returned 645 departures covering 24 hours.
+          schema: { type: integer, minimum: 1, example: 20 }
+      responses:
+        "200":
+          description: Board for the stop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+  /v2/journey/{areaId}/journey/{originId}/{destinationId}:
+    get:
+      tags: [journeys]
+      operationId: searchJourneys
+      summary: Search connections between two locations
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - name: originId
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/LocationId" }
+        - name: destinationId
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/LocationId" }
+        - name: date
+          in: query
+          required: true
+          description: Departure time with UTC offset. Encode `+` as `%2B`.
+          schema: { type: string, format: date-time }
+          example: "2026-12-11T18:42:50+01:00"
+        - name: via
+          in: query
+          description: Via location id. Always sent empty by known clients.
+          allowEmptyValue: true
+          schema: { type: string }
+        - name: ptrans
+          in: query
+          description: |
+            Comma-separated transport filter. Observed values: `citybus`, `regionalbus`.
+            Whether listed modes are included or excluded is unknown.
+          allowEmptyValue: true
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string }
+          example: [citybus, regionalbus]
+        - name: flags
+          in: query
+          description: Opaque option string. Observed values `002` and `00000`. Meaning unknown.
+          schema: { type: string, example: "00000" }
+      responses:
+        "200":
+          description: Connections, three per request in all observed responses. Empty array when none are found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JourneyList" }
+  /v2/journey/{areaId}/journey/next/{recallId}:
+    get:
+      tags: [journeys]
+      operationId: getLaterJourneys
+      summary: Later connections for a previous search
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - $ref: "#/components/parameters/RecallId"
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JourneyList" }
+  /v2/journey/{areaId}/journey/previous/{recallId}:
+    get:
+      tags: [journeys]
+      operationId: getEarlierJourneys
+      summary: Earlier connections for a previous search
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - $ref: "#/components/parameters/RecallId"
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JourneyList" }
+  /v2/journey/{areaId}/journey/last/{recallId}:
+    get:
+      tags: [journeys]
+      operationId: getLastJourneys
+      summary: Last connections of the service day for a previous search
+      parameters:
+        - $ref: "#/components/parameters/AreaId"
+        - $ref: "#/components/parameters/RecallId"
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JourneyList" }
+  /v2/assets/{assetGroupId}:
+    get:
+      tags: [assets]
+      operationId: listAssets
+      summary: List assets with their current versions
+      parameters:
+        - $ref: "#/components/parameters/AssetGroupId"
+      responses:
+        "200":
+          description: Asset index
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetIndex" }
+  /v2/assets/{assetGroupId}/{assetName}/{assetVersion}:
+    get:
+      tags: [assets]
+      operationId: getAsset
+      summary: Fetch one asset in a given version
+      description: |
+        The URL is taken from `href` of the asset index. The content was not
+        recorded, so media type and structure per asset are unknown.
+      parameters:
+        - $ref: "#/components/parameters/AssetGroupId"
+        - name: assetName
+          in: path
+          required: true
+          schema: { type: string, example: product-catalog }
+        - name: assetVersion
+          in: path
+          required: true
+          schema: { type: integer, example: 75 }
+      responses:
+        "200":
+          description: Asset content. Format depends on the asset and is not documented.
+  /v3/notification/api/message/active:
+    get:
+      tags: [notifications]
+      operationId: getActiveMessage
+      summary: Currently active in-app message
+      parameters:
+        - name: channelId
+          in: query
+          required: true
+          description: Channel of the client. The KVB iOS app sends `2201`.
+          schema: { type: integer, example: 2201 }
+        - name: accountId
+          in: query
+          description: Account of a signed-in user. Sent empty when not signed in.
+          allowEmptyValue: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The active message. The response without an active message was not observed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+components:
+  parameters:
+    AreaId:
+      name: areaId
+      in: path
+      required: true
+      description: |
+        Data area. `700` is public transport and the only area used for journeys
+        and boards. Other areas hold sharing and point-of-interest locations.
+        See `docs/areas.md`.
+      schema: { type: string, example: "700" }
+    LocationId:
+      name: locationId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/LocationId" }
+    RecallId:
+      name: recallId
+      in: path
+      required: true
+      description: Value of `recallId` of a journey in a previous response. Contains a colon, which clients leave unescaped.
+      schema: { type: string, example: "46287ef1-82e1-4366-802c-2e5a5018b025:0" }
+    AssetGroupId:
+      name: assetGroupId
+      in: path
+      required: true
+      description: Asset group of the client. The KVB app uses `22`.
+      schema: { type: string, example: "22" }
+  schemas:
+    LocationId:
+      type: string
+      description: |
+        Identifier of a location. Formats depend on area and type:
+
+        - Stop: `de:05315:18010`, in journeys with platform suffix `de:05315:18010:1:12`
+        - Legacy stop: numeric, for example `900000041`
+        - Address or coordinate: `wgs84:{lat}:{lon}`
+        - Sharing and POI areas: provider ids, numeric or UUID
+
+        URL-encode when used in a path.
+      example: "de:05315:18010"
+    Location:
+      type: object
+      additionalProperties: true
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/LocationId" }
+        areaId: { type: string, description: Area the location belongs to., example: "700" }
+        name: { type: string, description: "Full name, for stops including the city.", example: "Kalk Post, Köln" }
+        alias: { type: string, description: Short name without city., example: Kalk Post }
+        type:
+          type: string
+          description: Kind of location. Observed values listed, the set is open.
+          example: Station
+          x-observed-values: [Station, Address, Poi]
+        lat: { type: number, format: double, description: WGS84 latitude., example: 50.937501 }
+        lon: { type: number, format: double, description: WGS84 longitude., example: 6.997922 }
+        city: { type: string, example: Köln }
+        platform: { type: string, description: Platform or stop position. Present on stops inside journeys., example: "1" }
+        distance: { type: number, description: "Distance to the search position, apparently in metres. Present on position searches.", example: 250.0 }
+        zoomLevel: { type: integer, description: Always `0` in observed responses., example: 0 }
+        tags:
+          type: array
+          description: Additional labels, seen on taxi stands as address hints.
+          items: { type: string }
+        attributes:
+          type: object
+          description: Area-specific key-value pairs. All values are strings. See `docs/location.md`.
+          additionalProperties: { type: string }
+          example: { vrsnr: "18010" }
+    JourneyList:
+      type: array
+      items: { $ref: "#/components/schemas/Journey" }
+    Journey:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, description: "Composed as `{areaId}:0:{recallId}`.", example: "700:0:46287ef1-82e1-4366-802c-2e5a5018b025:0" }
+        recallId: { type: string, description: "Handle for the next, previous and last endpoints, composed as `{searchId}:{index}` with the position of the journey in its result.", example: "46287ef1-82e1-4366-802c-2e5a5018b025:0" }
+        areaId: { type: string, example: "700" }
+        origin: { $ref: "#/components/schemas/Location" }
+        destination: { $ref: "#/components/schemas/Location" }
+        departure: { $ref: "#/components/schemas/EpochMillis" }
+        arrival: { $ref: "#/components/schemas/EpochMillis" }
+        legs:
+          type: array
+          items: { $ref: "#/components/schemas/Leg" }
+        products:
+          type: array
+          description: Tariff products that cover the journey.
+          items: { $ref: "#/components/schemas/Product" }
+        priceCategory: { type: string, description: Meaning unknown., example: "1" }
+        info:
+          type: array
+          description: Always empty in observed responses, item structure unknown.
+          items: {}
+    Leg:
+      type: object
+      additionalProperties: true
+      description: One section of a journey, either a ride or a footpath.
+      properties:
+        departure: { $ref: "#/components/schemas/EpochMillis" }
+        arrival: { $ref: "#/components/schemas/EpochMillis" }
+        schedule: { $ref: "#/components/schemas/LegSchedule" }
+        realtime: { $ref: "#/components/schemas/LegRealtime" }
+        origin: { $ref: "#/components/schemas/Location" }
+        destination: { $ref: "#/components/schemas/Location" }
+        transport: { $ref: "#/components/schemas/Transport" }
+        stopSequence:
+          type: array
+          description: Stops after the origin. For footpaths it holds the destination only.
+          items: { $ref: "#/components/schemas/Location" }
+        shape:
+          type: array
+          description: Route geometry as `lat,lon` strings.
+          items: { type: string, example: "50.937500,6.997920" }
+        duration: { type: integer, description: Minutes. Present on footpaths., example: 3 }
+        distance: { type: integer, description: Metres. Present on footpaths., example: 227 }
+    LegSchedule:
+      type: object
+      additionalProperties: true
+      description: Planned times. Present on rides, absent on footpaths.
+      properties:
+        departure: { $ref: "#/components/schemas/EpochMillis" }
+        arrival: { $ref: "#/components/schemas/EpochMillis" }
+    LegRealtime:
+      type: object
+      additionalProperties: true
+      description: Live times. Present on rides, empty object when no live data exists.
+      properties:
+        departure: { $ref: "#/components/schemas/EpochMillis" }
+        arrival: { $ref: "#/components/schemas/EpochMillis" }
+        departureDelay: { type: integer, description: Minutes., example: 0 }
+        arrivalDelay: { type: integer, description: Minutes., example: 2 }
+    Transport:
+      type: object
+      additionalProperties: true
+      properties:
+        motType:
+          type: string
+          description: Mode of transport. Empty string on footpaths. Observed values listed, the set is open.
+          example: tram
+          x-observed-values: [bus, tram, regionalRail, suburbanRailway, ""]
+        name: { type: string, description: "Line name, `Fußweg` on footpaths.", example: "1" }
+        lineNumber: { type: string, description: Empty on footpaths., example: "1" }
+        direction: { type: string, example: Weiden West }
+        headsign: { type: string, description: Absent on footpaths., example: Weiden West }
+        icon:
+          type: string
+          description: Icon key. Observed values listed, the set is open.
+          example: TRAM
+          x-observed-values: [TRAM, CITYBUS, CITYRAIL, WALK]
+        color: { type: string, description: Hex colour of the line., example: "#143e74" }
+        type: { type: string, description: "Seen only on footpaths with value `100`. Meaning unknown.", example: "100" }
+    Product:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, example: K }
+        name: { type: string, example: Preisstufe K }
+        price: { type: integer, description: "Price in the smallest currency unit, apparently euro cents.", example: 290 }
+        attributes:
+          type: object
+          description: Tariff details. Observed keys `tariffLevel`, `firstZone`, `lastZone`, `zones`.
+          additionalProperties: { type: string }
+          example: { tariffLevel: K, firstZone: "2100", lastZone: "2100", zones: "1" }
+    Board:
+      type: object
+      additionalProperties: true
+      properties:
+        location: { $ref: "#/components/schemas/Location" }
+        departures:
+          type: array
+          description: Not strictly ordered by `departureTime`.
+          items: { $ref: "#/components/schemas/Departure" }
+        arrivals:
+          type: array
+          description: Empty for `type=d`. Item structure unknown.
+          items: {}
+    Departure:
+      type: object
+      additionalProperties: true
+      properties:
+        departureTime:
+          type: string
+          description: Local time with offset without colon. Reflects live data when `realtime` is present.
+          example: "2026-12-11T19:07:00+0100"
+        arrivalTime:
+          type: string
+          description: Same format as `departureTime`.
+          example: "2026-12-11T19:07:00+0100"
+        platform: { type: string, example: B }
+        schedule:
+          type: object
+          additionalProperties: true
+          properties:
+            departure: { type: string, format: date-time, description: Planned departure in UTC., example: "2026-12-11T17:57:00.000+00:00" }
+        realtime:
+          type: object
+          additionalProperties: true
+          description: Present only when live data exists.
+          properties:
+            departure: { type: string, format: date-time, description: Expected departure in UTC., example: "2026-12-11T18:07:00.000+00:00" }
+        line:
+          type: object
+          additionalProperties: true
+          properties:
+            name: { type: string, example: "171" }
+            shortName: { type: string, example: "171" }
+            longName: { type: string, example: "171" }
+        route:
+          type: object
+          additionalProperties: true
+          properties:
+            id: { type: string, example: "1:2337:22:1:11122026" }
+        trip:
+          type: object
+          additionalProperties: true
+          description: Carries the destination in two spellings of the same key.
+          properties:
+            headsign: { type: string, example: Breslauer Platz/Hbf }
+            headSign: { type: string, example: Breslauer Platz/Hbf }
+        transport: { $ref: "#/components/schemas/Transport" }
+    AssetIndex:
+      type: object
+      additionalProperties: true
+      properties:
+        assets:
+          type: array
+          items: { $ref: "#/components/schemas/Asset" }
+    Asset:
+      type: object
+      additionalProperties: true
+      properties:
+        name: { type: string, example: product-catalog }
+        version: { type: integer, example: 75 }
+        href: { type: string, format: uri, example: "https://kvb.mobilesticket.de/openapi/v2/assets/22/product-catalog/75" }
+    Message:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: integer, example: 111 }
+        subject: { type: string, example: Fahrplanwechsel am 13.12.2026 }
+        body: { type: string, description: "Message text, HTML when `htmlTemplate` is true." }
+        htmlTemplate: { type: boolean }
+        startDateTime: { type: string, format: date-time, example: "2026-12-10T23:05:00Z" }
+        endDateTime: { type: string, format: date-time, example: "2026-12-14T22:55:00Z" }
+        deliveryType: { type: string, description: Only `POP_UP` observed., example: POP_UP }
+        marketingType: { type: string, description: Only `ALL` observed., example: ALL }
+        subscriptionType: { type: string, description: Only `ALL` observed., example: ALL }
+        channelId:
+          type: array
+          items: { type: integer }
+          example: [2201]
+        disabled: { type: boolean }
+        frequency: { type: string, description: Only `DAY` observed., example: DAY }
+        maxAppearance: { type: integer, example: 2 }
+        deeplink: { type: string, nullable: true }
+    EpochMillis:
+      type: integer
+      format: int64
+      description: Unix time in milliseconds.
+      example: 1797010920000

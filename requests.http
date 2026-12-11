@@ -1,0 +1,38 @@
+@base = https://kvb.mobilesticket.de/openapi
+@area = 700
+
+### Search stops by name
+GET {{base}}/v2/journey/{{area}}/locations?q=Neumarkt&type=S&limit=10
+
+### Stops within a radius
+GET {{base}}/v2/journey/{{area}}/locations?type=s&radius=2000&lat=50.937501&lon=6.997922
+
+### Stops within a bounding box
+GET {{base}}/v2/journey/{{area}}/locations?type=s&limit=100&lat=50.937501&lon=6.997922&dlat=0.0299&dlon=0.0304
+
+### Sharing vehicles, taxi stands and POIs within a bounding box
+GET {{base}}/v2/journey/717/locations?limit=500&lat=50.937501&lon=6.997922&dlat=0.0299&dlon=0.0304&areaIds=703,708,725,753&type=s
+
+### Address for a position
+GET {{base}}/v2/journey/{{area}}/locations/nearposition?lat=50.937501&lon=6.997922&type=a&limit=1
+
+### Departure board of a stop
+GET {{base}}/v2/journey/{{area}}/location/de:05315:18010/board?type=d&time=2026-12-11T19:00:00%2B01:00&limit=20
+
+### Search connections between two stops
+GET {{base}}/v2/journey/{{area}}/journey/de:05315:18010/900000041?via=&date=2026-12-11T19:00:00%2B01:00&ptrans=&flags=00000
+
+### Later connections (recallId from a journey of a previous response)
+GET {{base}}/v2/journey/{{area}}/journey/next/{{recallId}}
+
+### Earlier connections
+GET {{base}}/v2/journey/{{area}}/journey/previous/{{recallId}}
+
+### Last connections of the day
+GET {{base}}/v2/journey/{{area}}/journey/last/{{recallId}}
+
+### Asset index
+GET {{base}}/v2/assets/22
+
+### Active in-app message
+GET {{base}}/v3/notification/api/message/active?accountId=&channelId=2201
